@@ -3,6 +3,7 @@ import os
 from libreco.bases import TfBase
 from libreco.tfops import tf
 from libreco.utils.misc import colorize
+from libreco.utils.registry import spec
 
 from .common import (
     check_model_exists,
@@ -10,6 +11,7 @@ from .common import (
     save_features,
     save_id_mapping,
     save_model_name,
+    save_model_spec,
     save_user_consumed,
 )
 
@@ -28,6 +30,7 @@ def save_tf(path: str, model: TfBase, version: int = 1):
     """
     check_path_exists(path)
     save_model_name(path, model)
+    save_model_spec(path, model)
     save_id_mapping(path, model.data_info)
     save_user_consumed(path, model.data_info)
     save_features(path, model.data_info, model)
@@ -79,7 +82,7 @@ def build_inputs_outputs(model):
         input_dict.update(
             {"dense_values": tf.saved_model.build_tensor_info(model.dense_values)}
         )
-    if model.model_name in ("YouTubeRanking", "DIN"):
+    if spec(model.model_name).has_cross_seq:
         input_dict.update(
             {
                 "user_interacted_seq": tf.saved_model.build_tensor_info(

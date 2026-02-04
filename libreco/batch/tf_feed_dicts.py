@@ -6,7 +6,7 @@ from .batch_unit import (
     SparseBatch,
 )
 from ..feature.ssl import get_ssl_features
-from ..utils.constants import SequenceModels
+from ..utils.registry import spec
 
 
 def get_tf_feeds(model, data, is_training):
@@ -100,7 +100,7 @@ def _pointwise_feed_dict(model, data: PointwiseBatch, is_training):
         feed_dict.update({model.sparse_indices: data.sparse_indices})
     if hasattr(model, "dense") and model.dense:
         feed_dict.update({model.dense_values: data.dense_values})
-    if SequenceModels.contains(model.model_name):
+    if spec(model.model_name).supports_sequence:
         feed_dict.update(
             {
                 model.user_interacted_seq: data.seqs.interacted_seq,

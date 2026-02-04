@@ -34,6 +34,7 @@ def knn2redis(path: str, host: str = "localhost", port: int = 6379, db: int = 0)
     """
     with redis_connection(host, port, db) as r:
         model_name2redis(path, r)
+        model_spec2redis(path, r)
         id_mapping2redis(path, r)
         user_consumed2redis(path, r)
         sim2redis(path, r)
@@ -55,6 +56,7 @@ def embed2redis(path: str, host: str = "localhost", port: int = 6379, db: int = 
     """
     with redis_connection(host, port, db) as r:
         model_name2redis(path, r)
+        model_spec2redis(path, r)
         id_mapping2redis(path, r)
         user_consumed2redis(path, r)
         user_embed2redis(path, r)
@@ -76,6 +78,7 @@ def tf2redis(path: str, host: str = "localhost", port: int = 6379, db: int = 0):
     """
     with redis_connection(host, port, db) as r:
         model_name2redis(path, r)
+        model_spec2redis(path, r)
         id_mapping2redis(path, r)
         user_consumed2redis(path, r)
         features2redis(path, r)
@@ -97,6 +100,7 @@ def online2redis(path: str, host: str = "localhost", port: int = 6379, db: int =
     """
     with redis_connection(host, port, db) as r:
         model_name2redis(path, r)
+        model_spec2redis(path, r)
         id_mapping2redis(path, r)
         user_consumed2redis(path, r)
         features2redis(path, r)
@@ -109,6 +113,14 @@ def model_name2redis(path: str, r: redis.Redis):
     with open(model_name_path) as f:
         m = ujson.load(f)
     r.set("model_name", m["model_name"])
+
+
+def model_spec2redis(path: str, r: redis.Redis):
+    model_spec_path = os.path.join(path, "model_spec.json")
+    if os.path.exists(model_spec_path):
+        with open(model_spec_path) as f:
+            model_spec = ujson.load(f)
+        r.set("model_spec", ujson.dumps(model_spec))
 
 
 def id_mapping2redis(path: str, r: redis.Redis):

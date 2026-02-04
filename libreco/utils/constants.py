@@ -1,10 +1,25 @@
+"""Backward-compatible StrEnum wrappers — delegates to the central ModelRegistry.
+
+These enums are kept so existing code that imports them still works, but all new
+code should use ``from libreco.utils.registry import spec`` directly.
+"""
+
+import warnings
 from enum import Enum, unique
+
+from .registry import REGISTRY
 
 
 class StrEnum(str, Enum):
     @classmethod
     def contains(cls, x):
-        return x in cls.__members__.values()  # cls._member_names_
+        warnings.warn(
+            f"{cls.__name__}.contains() is deprecated, use "
+            f"libreco.utils.registry.spec(name) instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return x in cls.__members__.values()
 
 
 @unique
@@ -95,3 +110,28 @@ class UserEmbedModels(StrEnum):
     RNN4REC = "RNN4Rec"
     CASER = "Caser"
     WAVENET = "WaveNet"
+
+
+# ---- Cross-check: enum members must agree with registry ----
+def _validate_enum_vs_registry():
+    _ENUM_REGISTRY_MAP = {
+        FeatModels: "uses_features",
+        SequenceModels: "supports_sequence",
+        EmbeddingModels: "is_embedding_model",
+        SageModels: "is_sage_model",
+        UserEmbedModels: "user_embed_only",
+    }
+    for enum_cls, attr in _ENUM_REGISTRY_MAP.items():
+        enum_names = {m.value for m in enum_cls}
+        registry_names = set(REGISTRY.filter(**{attr: True}))
+        if enum_names != registry_names:
+            diff = enum_names.symmetric_difference(registry_names)
+            warnings.warn(
+                f"{enum_cls.__name__} is out of sync with registry "
+                f"(attribute={attr!r}): {diff}",
+                UserWarning,
+                stacklevel=2,
+            )
+
+
+_validate_enum_vs_registry()

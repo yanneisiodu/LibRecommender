@@ -8,6 +8,7 @@ from .common import (
     check_path_exists,
     save_id_mapping,
     save_model_name,
+    save_model_spec,
     save_to_json,
     save_user_consumed,
 )
@@ -25,6 +26,7 @@ def save_embed(path: str, model: EmbedBase):
     """
     check_path_exists(path)
     save_model_name(path, model)
+    save_model_spec(path, model)
     save_id_mapping(path, model.data_info)
     save_user_consumed(path, model.data_info)
     save_vectors(path, model.user_embeds_np, model.n_users, "user_embed.json")

@@ -8,11 +8,18 @@ from libreco.bases import Base
 from libreco.data import DataInfo
 from libreco.data.data_info import EmptyFeature
 from libreco.utils.misc import colorize
+from libreco.utils.registry import spec
 
 
 def save_model_name(path: str, model: Base):
     model_name_path = os.path.join(path, "model_name.json")
     save_to_json(model_name_path, {"model_name": model.model_name})
+
+
+def save_model_spec(path: str, model: Base):
+    """Save model_spec.json — versioned capability manifest for the serving layer."""
+    model_spec_path = os.path.join(path, "model_spec.json")
+    save_to_json(model_spec_path, spec(model.model_name).to_dict())
 
 
 def save_id_mapping(path: str, data_info: DataInfo):

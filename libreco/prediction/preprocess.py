@@ -1,6 +1,6 @@
 import numpy as np
 
-from ..utils.constants import SequenceModels
+from ..utils.registry import spec
 
 
 def convert_id(model, user, item, inner_id=False):
@@ -107,7 +107,7 @@ def _set_dense_values(dense_values, col_mapping, feat_dict):
 
 
 def get_cached_seqs(model, user_id, repeat):
-    if not SequenceModels.contains(model.model_name):
+    if not spec(model.model_name).supports_sequence:
         return None, None
     # user_id is 2d
     seqs = model.recent_seqs[user_id]

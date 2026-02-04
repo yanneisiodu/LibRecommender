@@ -27,7 +27,7 @@ from ..sampling import (
     pairs_from_random_walk,
     pos_probs_from_frequency,
 )
-from ..utils.constants import SequenceModels
+from ..utils.registry import spec
 
 
 class BaseCollator:
@@ -49,7 +49,7 @@ class BaseCollator:
         self.item_dense_col_index = data_info.item_dense_col.index
         self.item_sparse_unique = data_info.item_sparse_unique
         self.item_dense_unique = data_info.item_dense_unique
-        self.has_seq = True if SequenceModels.contains(model.model_name) else False
+        self.has_seq = spec(model.model_name).supports_sequence
         self.seq_mode = model.seq_mode if hasattr(model, "seq_mode") else None
         self.max_seq_len = model.max_seq_len if hasattr(model, "max_seq_len") else None
         self.dual_seq = True if model.model_name == "SIM" else False

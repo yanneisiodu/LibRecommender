@@ -2,7 +2,7 @@ import numpy as np
 
 from .preprocess import process_tf_feat
 from .ranking import rank_recommendations
-from ..utils.constants import SequenceModels
+from ..utils.registry import spec
 
 
 def construct_rec(data_info, user_ids, computed_recs, inner_id):
@@ -37,7 +37,7 @@ def construct_rec(data_info, user_ids, computed_recs, inner_id):
 
 
 def check_dynamic_rec_feats(model_name, user, user_feats, seq):
-    if seq is not None and not SequenceModels.contains(model_name):
+    if seq is not None and not spec(model_name).supports_sequence:
         raise ValueError(f"`{model_name}` doesn't support arbitrary seq inference.")
     if not np.isscalar(user):
         if user_feats is not None:

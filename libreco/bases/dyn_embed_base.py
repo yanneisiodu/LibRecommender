@@ -9,7 +9,7 @@ from ..recommendation import check_dynamic_rec_feats, rank_recommendations
 from ..recommendation.preprocess import process_embed_feat, process_embed_seq
 from ..tfops import get_variable_from_graph, sess_config, tf
 from ..tfops.features import get_feed_dict
-from ..utils.constants import SequenceModels
+from ..utils.registry import spec
 from ..utils.save_load import load_tf_variables
 from ..utils.validate import check_seq_mode
 
@@ -42,10 +42,8 @@ class DynEmbedBase(EmbedBase):
         self.user_embeds = None
         self.item_embeds = None
         self.item_biases = None
-        if (
-            SequenceModels.contains(self.model_name)
-            and self.model_name != "YouTubeRetrieval"
-        ):
+        s = spec(self.model_name)
+        if s.supports_sequence and not s.has_sparse_seq:
             self.seq_mode, self.max_seq_len = check_seq_mode(recent_num, random_num)
             self.recent_seqs, self.recent_seq_lens = get_recent_seqs(
                 self.n_users,
@@ -213,7 +211,7 @@ class DynEmbedBase(EmbedBase):
         sparse_indices, dense_values = process_embed_feat(
             self.data_info, user_id, user_feats
         )
-        if SequenceModels.contains(self.model_name):
+        if spec(self.model_name).supports_sequence:
             seq, seq_len = process_embed_seq(self, user_id, seq, inner_id)
         else:
             seq = seq_len = None
@@ -229,7 +227,7 @@ class DynEmbedBase(EmbedBase):
         )
         user_embeds = self.sess.run(self.user_embeds, feed_dict)
         # already normalized if specified in `TwoTower`
-        if self.norm_embed and self.model_name != "TwoTower":
+        if self.norm_embed and not spec(self.model_name).has_separate_features:
             user_embeds = normalize_embeds(user_embeds, backend="np")
         if include_bias and self.item_biases is not None:
             # add pseudo bias
@@ -241,7 +239,7 @@ class DynEmbedBase(EmbedBase):
         self._assign_user_oov(var_name="user_embeds_var", scope_name="embedding")
         self.user_embeds_np = self.dyn_user_embedding(user=None, include_bias=True)
 
-        if self.model_name != "TwoTower":
+        if not spec(self.model_name).has_separate_features:
             feed_dict = None
         else:
             item_indices = np.arange(self.n_items)
@@ -261,7 +259,7 @@ class DynEmbedBase(EmbedBase):
 
         item_embeds = self.sess.run(self.item_embeds, feed_dict)
         # already normalized if specified in `TwoTower`
-        if self.norm_embed and self.model_name != "TwoTower":
+        if self.norm_embed and not spec(self.model_name).has_separate_features:
             item_embeds = normalize_embeds(item_embeds, backend="np")
         if self.item_biases is not None:
             item_biases = self.sess.run(self.item_biases)[:, None]
@@ -290,7 +288,7 @@ class DynEmbedBase(EmbedBase):
 
     def build_topk(self):
         self.k = tf.placeholder(tf.int32, shape=(), name="k")
-        if self.norm_embed and self.model_name != "TwoTower":
+        if self.norm_embed and not spec(self.model_name).has_separate_features:
             user_embeds, item_embeds = normalize_embeds(
                 self.user_embeds, self.item_embeds, backend="tf"
             )

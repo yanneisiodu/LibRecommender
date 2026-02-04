@@ -8,6 +8,7 @@ from .common import (
     check_path_exists,
     save_id_mapping,
     save_model_name,
+    save_model_spec,
     save_to_json,
     save_user_consumed,
 )
@@ -27,6 +28,7 @@ def save_knn(path: str, model: CfBase, k: int):
     """
     check_path_exists(path)
     save_model_name(path, model)
+    save_model_spec(path, model)
     save_id_mapping(path, model.data_info)
     save_user_consumed(path, model.data_info)
     save_sim_matrix(path, model.sim_matrix, k)

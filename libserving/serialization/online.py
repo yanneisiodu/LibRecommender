@@ -6,7 +6,7 @@ import numpy as np
 from libreco.bases import DynEmbedBase, TfBase
 from libreco.data import DataInfo
 from libreco.tfops import tf
-from libreco.utils.constants import UserEmbedModels
+from libreco.utils.registry import spec
 from libreco.utils.misc import colorize
 
 from .common import (
@@ -15,6 +15,7 @@ from .common import (
     save_features,
     save_id_mapping,
     save_model_name,
+    save_model_spec,
     save_to_json,
     save_user_consumed,
 )
@@ -34,6 +35,7 @@ def save_online(path: str, model: Union[DynEmbedBase, TfBase], version: int = 1)
     """
     check_path_exists(path)
     save_model_name(path, model)
+    save_model_spec(path, model)
     save_id_mapping(path, model.data_info)
     save_user_consumed(path, model.data_info)
     save_features(path, model.data_info, model)
@@ -113,8 +115,8 @@ def build_inputs_outputs(model):
     input_dict = {"k": build_tensor(model.k)}
     if hasattr(model, "user_indices"):
         input_dict.update({"user_indices": build_tensor(model.user_indices)})
-    # `UserEmbedModels` would use item embeds directly
-    if hasattr(model, "item_indices") and not UserEmbedModels.contains(model_name):
+    # user_embed_only models use item embeds directly
+    if hasattr(model, "item_indices") and not spec(model_name).user_embed_only:
         input_dict.update({"item_indices": build_tensor(model.item_indices)})
     if hasattr(model, "sparse_indices"):
         input_dict.update({"sparse_indices": build_tensor(model.sparse_indices)})

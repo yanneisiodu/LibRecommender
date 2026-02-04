@@ -167,9 +167,10 @@ def check_eval(eval_data, k, n_items):
 
 
 def is_listwise_training(model):
-    if model.model_name == "YouTubeRetrieval" or (
-        model.model_name == "TwoTower" and model.loss_type == "softmax"
-    ):
+    from .registry import spec
+
+    s = spec(model.model_name)
+    if s.has_sparse_seq or (s.has_separate_features and model.loss_type == "softmax"):
         return True
     else:
         return False

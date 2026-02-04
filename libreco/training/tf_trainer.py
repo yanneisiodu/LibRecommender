@@ -6,7 +6,7 @@ from ..batch import get_batch_loader, get_tf_feeds
 from ..evaluation import print_metrics
 from ..layers import normalize_embeds
 from ..tfops import choose_tf_loss, lr_decay_config, tf, var_list_by_name
-from ..utils.constants import EmbeddingModels
+from ..utils.registry import spec
 from ..utils.misc import colorize, time_block
 
 
@@ -86,7 +86,7 @@ class TensorFlowTrainer(BaseTrainer):
                 )
                 print(f"\t {colorize(train_loss_str, 'green')}")
                 # get embedding for evaluation
-                if EmbeddingModels.contains(self.model.model_name):
+                if spec(self.model.model_name).is_embedding_model:
                     self.model.set_embeddings()
                 print_metrics(
                     model=self.model,

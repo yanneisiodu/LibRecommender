@@ -12,12 +12,14 @@ from sanic.request import Request
 from sanic.response import HTTPResponse, json
 
 from .common import Params, validate
-
-USER_EMBED_MODELS = ("RNN4Rec", "Caser", "WaveNet", "YouTubeRetrieval")
-SEPARATE_FEAT_MODELS = "TwoTower"
-CROSS_FEAT_MODELS = ("WideDeep", "FM", "DeepFM", "AutoInt", "YouTubeRanking", "DIN")
-SPARSE_SEQ_MODELS = "YouTubeRetrieval"
-SEQ_MODELS = ("RNN4Rec", "Caser", "WaveNet", "YouTubeRanking", "DIN")
+from .serving_utils import (
+    has_cross_seq,
+    has_separate_features,
+    has_sparse_seq,
+    is_user_embed_model,
+    load_model_spec,
+    supports_sequence,
+)
 
 app = Sanic("online-serving")
 
@@ -52,6 +54,7 @@ async def recommend_online_features(
     r: redis.Redis,
 ) -> List[str]:
     model_name = await r.get("model_name")
+    model_spec = await load_model_spec(r)
     n_items = int(await r.get("n_items"))
     if await r.hexists("user_consumed", user_id):
         u_consumed = ujson.loads(await r.hget("user_consumed", user_id))
@@ -60,11 +63,11 @@ async def recommend_online_features(
         u_consumed = []
         candidate_num = min(n_rec, n_items)
 
-    if model_name in USER_EMBED_MODELS:
+    if is_user_embed_model(model_spec):
         features = await build_user_embed_features(
-            model_name, user_id, n_items, user_feats, r
+            model_name, model_spec, user_id, n_items, user_feats, r
         )
-    elif model_name == SEPARATE_FEAT_MODELS:
+    elif has_separate_features(model_spec):
         features = await build_separate_features(
             model_name, user_id, n_items, user_feats, r
         )
@@ -73,8 +76,10 @@ async def recommend_online_features(
             model_name, user_id, n_items, user_feats, r
         )
 
-    if model_name in SEQ_MODELS or model_name == SPARSE_SEQ_MODELS:
-        features.update(await get_seq(model_name, user_seq, u_consumed, n_items, r))
+    if supports_sequence(model_spec):
+        features.update(
+            await get_seq(model_name, model_spec, user_seq, u_consumed, n_items, r)
+        )
 
     features.update({"k": candidate_num})
     ranked_items = await request_tf_serving(model_name, features)
@@ -83,21 +88,25 @@ async def recommend_online_features(
 
 async def build_user_embed_features(
     model_name: str,
+    model_spec: dict,
     user_id: str,
     n_items: int,
     user_feats: Optional[Dict[str, Any]],
     r: redis.Redis,
 ) -> Dict[str, List[List[Union[int, float]]]]:
-    features = dict()  # no `item_indices` in UserEmbedModels
-    if model_name not in ("RNN4Rec", "YouTubeRetrieval"):
+    features = dict()  # no `item_indices` in user_embed_only models
+    if not model_spec.get("has_user_id_embed", True) or has_sparse_seq(model_spec):
+        # RNN4Rec has no user_id embed; YouTubeRetrieval uses sparse seq
+        pass
+    else:
         features.update({"user_indices": [int(user_id)]})
-    if model_name == "YouTubeRetrieval":
+    if has_sparse_seq(model_spec):
         user_sparse_feats, user_dense_feats = await split_user_feats(user_feats, r)
         user_sparse_vals = await get_user_feats(
-            model_name, user_id, n_items, "user_sparse_values", user_sparse_feats, r
+            model_name, model_spec, user_id, n_items, "user_sparse_values", user_sparse_feats, r
         )
         user_dense_vals = await get_user_feats(
-            model_name, user_id, n_items, "user_dense_values", user_dense_feats, r
+            model_name, model_spec, user_id, n_items, "user_dense_values", user_dense_feats, r
         )
         if user_sparse_vals:
             features.update({"user_sparse_indices": user_sparse_vals})
@@ -114,16 +123,17 @@ async def build_separate_features(
     user_feats: Optional[Dict[str, Any]],
     r: redis.Redis,
 ) -> Dict[str, List[List[Union[int, float]]]]:
+    model_spec = await load_model_spec(r)
     features = {
         "user_indices": [int(user_id)],
         "item_indices": list(range(n_items)),
     }
     user_sparse_feats, user_dense_feats = await split_user_feats(user_feats, r)
     user_sparse_vals = await get_user_feats(
-        model_name, user_id, n_items, "user_sparse_values", user_sparse_feats, r
+        model_name, model_spec, user_id, n_items, "user_sparse_values", user_sparse_feats, r
     )
     user_dense_vals = await get_user_feats(
-        model_name, user_id, n_items, "user_dense_values", user_dense_feats, r
+        model_name, model_spec, user_id, n_items, "user_dense_values", user_dense_feats, r
     )
     if user_sparse_vals:
         features.update({"user_sparse_indices": user_sparse_vals})
@@ -147,6 +157,7 @@ async def build_cross_features(
     user_feats: Optional[Dict[str, Any]],
     r: redis.Redis,
 ) -> Dict[str, List[List[Union[int, float]]]]:
+    model_spec = await load_model_spec(r)
     features = {
         "user_indices": np.full(n_items, int(user_id)).tolist(),
         "item_indices": list(range(n_items)),
@@ -162,6 +173,7 @@ async def build_cross_features(
     if has_user_sparse and has_item_sparse:
         sparse_vals = await get_cross_feats(
             model_name,
+            model_spec,
             "user_sparse_col_index",
             "item_sparse_col_index",
             "user_sparse_values",
@@ -173,7 +185,7 @@ async def build_cross_features(
         )
     elif has_user_sparse:
         sparse_vals = await get_user_feats(
-            model_name, user_id, n_items, "user_sparse_values", user_sparse_feats, r
+            model_name, model_spec, user_id, n_items, "user_sparse_values", user_sparse_feats, r
         )
     elif has_item_sparse:
         sparse_vals = await get_item_feats(n_items, "item_sparse_values", r)
@@ -181,6 +193,7 @@ async def build_cross_features(
     if has_user_dense and has_item_dense:
         dense_vals = await get_cross_feats(
             model_name,
+            model_spec,
             "user_dense_col_index",
             "item_dense_col_index",
             "user_dense_values",
@@ -192,7 +205,7 @@ async def build_cross_features(
         )
     elif has_user_dense:
         dense_vals = await get_user_feats(
-            model_name, user_id, n_items, "user_dense_values", user_dense_feats, r
+            model_name, model_spec, user_id, n_items, "user_dense_values", user_dense_feats, r
         )
     elif has_item_dense:
         dense_vals = await get_item_feats(n_items, "item_dense_values", r)
@@ -247,8 +260,6 @@ async def update_user_dense_feats(
 ) -> List[List[float]]:
     for col, val in user_dense_feats.items():
         field_index = int(await r.hget("user_dense_fields", col))
-        # if not isinstance(val, (int, float)):
-        #    logger.warning(f"Possible invalid val `{val}`: `{type(val)}` in dense feature `{col}`")
         type_fn = type(user_dense_vals[0])
         user_dense_vals[field_index] = type_fn(val)
     return user_dense_vals
@@ -276,6 +287,7 @@ async def get_value_from_redis(
 
 async def get_user_feats(
     model_name: str,
+    model_spec: dict,
     user_id: str,
     n_items: int,
     value_name: str,
@@ -289,7 +301,11 @@ async def get_user_feats(
         elif "dense" in value_name:
             user_vals = await update_user_dense_feats(user_vals, user_feats, r)
     if user_vals:
-        if model_name in CROSS_FEAT_MODELS:
+        # Cross-feature models tile user feats across all items
+        if has_cross_seq(model_spec) or (
+            not is_user_embed_model(model_spec)
+            and not has_separate_features(model_spec)
+        ):
             user_vals = np.tile(user_vals, (n_items, 1)).tolist()
         else:
             user_vals = [user_vals]
@@ -307,6 +323,7 @@ async def get_item_feats(
 
 async def get_cross_feats(
     model_name: str,
+    model_spec: dict,
     user_index_name: str,
     item_index_name: str,
     user_value_name: str,
@@ -320,7 +337,7 @@ async def get_cross_feats(
     item_col_index = await get_index_from_redis(item_index_name, r)
     user_values = np.array(
         await get_user_feats(
-            model_name, user_id, n_items, user_value_name, user_feats, r
+            model_name, model_spec, user_id, n_items, user_value_name, user_feats, r
         )
     )
     item_values = np.array(await get_item_feats(n_items, item_value_name, r))
@@ -335,6 +352,7 @@ async def get_cross_feats(
 
 async def get_seq(
     model_name: str,
+    model_spec: dict,
     user_seq: Optional[List[str]],
     user_consumed: List[int],
     n_items: int,
@@ -358,7 +376,7 @@ async def get_seq(
     max_seq_len = int(await r.get("max_seq_len"))
     seq_len = min(max_seq_len, len(item_id_seq)) if item_id_seq else max_seq_len
 
-    if model_name == SPARSE_SEQ_MODELS:
+    if has_sparse_seq(model_spec):
         # -1 will be pruned in `tf.nn.safe_embedding_lookup_sparse`
         if not item_id_seq:
             sparse_seq_indices = np.zeros((1, 2), dtype=np.int64)
@@ -377,7 +395,7 @@ async def get_seq(
         if item_id_seq:
             seq[:seq_len] = item_id_seq[-seq_len:]
 
-        if model_name in CROSS_FEAT_MODELS:
+        if has_cross_seq(model_spec):
             seq = np.tile(seq, (n_items, 1)).tolist()
             seq_len = [seq_len] * n_items
         else:
@@ -393,12 +411,9 @@ async def get_seq(
 async def request_tf_serving(
     model_name: str, features: Dict[str, List[Any]]
 ) -> List[int]:
-    # for k, v in features.items():
-    #    logger.warning(f"{k}: {np.array(v).shape}")
-
     host = os.getenv("TF_SERVING_HOST", "localhost")
     url = f"http://{host}:8501/v1/models/{model_name.lower()}:predict"
-    data = {"signature_name": "topk", "inputs": features}  # signature_name: topk
+    data = {"signature_name": "topk", "inputs": features}
     async with aiohttp.ClientSession() as session:
         async with session.post(url, json=data) as resp:
             if resp.status != 200:
@@ -408,7 +423,6 @@ async def request_tf_serving(
                 )
             result = await resp.json()
 
-    # logger.warning(result["outputs"])
     return result["outputs"]
 
 

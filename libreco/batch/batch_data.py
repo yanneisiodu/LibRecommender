@@ -12,7 +12,7 @@ from .collators import (
     SparseCollator,
 )
 from .enums import Backend
-from ..utils.constants import FeatModels, SageModels, TfTrainModels
+from ..utils.registry import spec
 from ..utils.validate import is_listwise_training
 
 
@@ -45,10 +45,11 @@ class BatchData(torch.utils.data.Dataset):
 
 def get_batch_loader(model, data, neg_sampling, batch_size, shuffle, num_workers, seed):
     torch.manual_seed(seed)
-    use_features = True if FeatModels.contains(model.model_name) else False
+    s = spec(model.model_name)
+    use_features = s.uses_features
     factor = (
         model.num_walks * model.sample_walk_len
-        if SageModels.contains(model.model_name) and model.paradigm == "i2i"
+        if s.is_sage_model and model.paradigm == "i2i"
         else None
     )
     batch_data = BatchData(data, use_features, factor)
@@ -66,13 +67,14 @@ def get_batch_loader(model, data, neg_sampling, batch_size, shuffle, num_workers
 
 def get_collate_fn(model, neg_sampling, num_workers):
     model_name, data_info = model.model_name, model.data_info
-    backend = Backend.TF if TfTrainModels.contains(model_name) else Backend.TORCH
-    separate_features = True if model_name == "TwoTower" else False
-    if model_name == "YouTubeRetrieval":
+    s = spec(model_name)
+    backend = Backend.TF if s.backend == "tf" else Backend.TORCH
+    separate_features = s.has_separate_features
+    if s.has_sparse_seq:
         collate_fn = SparseCollator(model, data_info, backend)
-    elif model_name == "TwoTower" and model.loss_type == "softmax":
+    elif s.has_separate_features and model.loss_type == "softmax":
         collate_fn = NormalCollator(model, data_info, backend, separate_features)
-    elif SageModels.contains(model_name):
+    elif s.is_sage_model:
         if model.use_dgl:
             assert num_workers == 0, "DGL models can't use multiprocessing data loader"
             collate_fn = GraphDGLCollator(model, data_info, backend)
@@ -93,7 +95,7 @@ def get_collate_fn(model, neg_sampling, num_workers):
 def adjust_batch_size(model, original_batch_size):
     if is_listwise_training(model):
         return original_batch_size
-    elif SageModels.contains(model.model_name) and model.paradigm == "i2i":
+    elif spec(model.model_name).is_sage_model and model.paradigm == "i2i":
         walk_len = model.sample_walk_len
         bs = original_batch_size / model.num_neg / model.num_walks / walk_len
         return max(1, int(bs))
